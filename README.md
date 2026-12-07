@@ -201,9 +201,21 @@ flute-lesson/
 |---|---|---|
 | `PORT` | `3001` | 后端端口 |
 | `JWT_SECRET` | 开发用默认值 | 生产必须改 |
-| `DB_PATH` | `flute-lesson.sqlite` | 数据库文件 |
+| `TZ` | `Asia/Shanghai` | 时区，影响课程时间与提醒判断 |
+| `DB_PATH` | `./data/flute-lesson.sqlite` | 数据库文件位置 |
+| `QUICK_LOGIN` | 未开启 | 设为 `1` 时登录页出现「我是学生 / 我是老师」免密入口 |
+| `STATIC_DIR` | `./public` | 前端静态资源目录（单容器部署用） |
 | `OPENAI_API_KEY` | 空 | 设了才用大模型 |
 | `ANTHROPIC_API_KEY` | 空 | 备选 |
+
+### 免密快捷登录
+
+只有师生两人使用，手机上输密码麻烦。设置 `QUICK_LOGIN=1` 后，登录页顶部会出现
+「我是学生」/「我是老师」两个按钮，点一下直接进入对应身份。
+
+后端由 `GET /api/auth/config` 决定是否显示这个入口 —— 不开 `QUICK_LOGIN` 就自动退回密码登录。
+
+> ⚠️ 免密意味着拿到网址就能进对应角色。这个域名只发给你自己和老师，不要公开分享。
 
 ---
 
@@ -212,4 +224,13 @@ flute-lesson/
 - **SQLite**（better-sqlite3）—— 单文件、零配置，两人用的规模完全够
 - **Tailwind v4** —— 用 `@utility` 定义自定义类（v4 里 `@layer components` 不能 `@apply` 自定义 utility）
 - **铃声用 Web Audio 合成** —— 不用音频文件，改节奏不用改资源
-- **前后端分离** —— Vite 代理 `/api` 和 `/realtime` 到后端
+- **前后端分离（开发）/ 单容器（部署）** —— 开发时 Vite 代理 `/api` 和 `/realtime` 到后端；
+  部署时 NestJS 直接托管 `frontend/dist`，静态页、API、WebSocket 同域名同端口，手机只开一个地址
+
+---
+
+## 部署
+
+见 [DEPLOY.md](./DEPLOY.md)（Zeabur 单容器部署、环境变量、持久卷、免密登录说明）。
+
+仓库根目录已带 `Dockerfile`，Zeabur / Railway / Render 等平台可直接识别。
