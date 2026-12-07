@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+**/dist
+**/*.sqlite
+**/*.sqlite-journal
+.git
+.gitignore
+.env
+.env.local
+*.log
+.vite
+README.md
+deploy/README.md

@@ -1,0 +1,191 @@
+@import 'tailwindcss';
+
+/* ============================================================
+   设计基调：深色 + 暖木色点缀（长笛/乐器的质感）
+   ============================================================ */
+
+@theme {
+  --color-ink-950: #0c0d10;
+  --color-ink-900: #131519;
+  --color-ink-850: #191c22;
+  --color-ink-800: #1f232b;
+  --color-ink-700: #2b303a;
+  --color-ink-600: #3a4150;
+  --color-ink-500: #5a6273;
+  --color-ink-400: #7d8697;
+  --color-ink-300: #a9b1c0;
+  --color-ink-200: #d3d8e0;
+  --color-ink-100: #e8eaee;
+
+  --color-brass-300: #f0d9a8;
+  --color-brass-400: #e3c078;
+  --color-brass-500: #d4a94f;
+  --color-brass-600: #b8903c;
+
+  --color-mint-400: #5ee0b0;
+  --color-mint-500: #34c48a;
+
+  --color-rose-400: #fb7185;
+  --color-rose-500: #f43f5e;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+  --color-violet-400: #a78bfa;
+  --color-violet-500: #8b5cf6;
+}
+
+/* ============================================================
+   自定义工具类
+
+   注意：Tailwind v4 里 @apply 只能引用真实 utility，
+   不能引用另一个自定义 utility。所以下面的派生类
+   （btn-primary / tag-good 等）都把基类的属性写全。
+   ============================================================ */
+
+@utility card {
+  @apply rounded-2xl border border-ink-700/60 bg-ink-850/80 backdrop-blur-sm;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+         text-sm font-medium transition active:scale-[0.97]
+         disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100;
+}
+
+@utility btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+         text-sm font-medium transition active:scale-[0.97]
+         disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100
+         bg-brass-500 text-ink-950 hover:bg-brass-400;
+}
+
+@utility btn-ghost {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+         text-sm font-medium transition active:scale-[0.97]
+         disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100
+         border border-ink-700 bg-ink-800/60 text-ink-300 hover:bg-ink-700/60 hover:text-ink-100;
+}
+
+@utility btn-subtle {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+         text-sm font-medium transition active:scale-[0.97]
+         disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100
+         text-ink-400 hover:bg-ink-800 hover:text-ink-200;
+}
+
+@utility btn-danger {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+         text-sm font-medium transition active:scale-[0.97]
+         disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100
+         bg-rose-500/15 text-rose-400 hover:bg-rose-500/25;
+}
+
+@utility input {
+  @apply w-full rounded-xl border border-ink-700 bg-ink-900/70 px-3.5 py-2.5
+         text-sm text-ink-100 outline-none transition
+         placeholder:text-ink-600 focus:border-brass-500/60 focus:bg-ink-900;
+}
+
+@utility label {
+  @apply mb-1.5 block text-xs font-medium text-ink-400;
+}
+
+@utility chip {
+  @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1
+         text-xs font-medium transition;
+}
+
+@utility tag-good {
+  @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1
+         text-xs font-medium transition
+         bg-mint-500/15 text-mint-400 hover:bg-mint-500/25;
+}
+
+@utility tag-bad {
+  @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1
+         text-xs font-medium transition
+         bg-rose-500/15 text-rose-400 hover:bg-rose-500/25;
+}
+
+@utility tag-neutral {
+  @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1
+         text-xs font-medium transition
+         bg-sky-500/15 text-sky-400 hover:bg-sky-500/25;
+}
+
+@utility tag-off {
+  @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1
+         text-xs font-medium transition
+         border border-ink-700 bg-ink-800/50 text-ink-500 hover:border-ink-600;
+}
+
+@utility animate-fade-up {
+  animation: fade-up 0.25s ease-out both;
+}
+
+@utility animate-pulse-ring {
+  animation: pulse-ring 2s infinite;
+}
+
+/* ============================================================
+   基础样式
+   ============================================================ */
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 600px at 20% -10%, rgba(212, 169, 79, 0.08), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(92, 224, 176, 0.05), transparent 55%),
+    var(--color-ink-950);
+  color: #e8eaee;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-ink-700);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-ink-600);
+  background-clip: content-box;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(212, 169, 79, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(212, 169, 79, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(212, 169, 79, 0);
+  }
+}
