@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Lesson, User } from '../entities';
+import { Lesson, User, UserRole } from '../entities';
 import { RealtimeService } from '../realtime/realtime.service';
 
 /**
@@ -41,9 +41,19 @@ export class ReminderService {
 
     const lessons = await this.lessons.find({ where: { date: today } });
 
+    // 提醒同时推给师生两人：谁打开着 App 谁都能收到
+    const teacher = await this.users.findOne({
+      where: { role: UserRole.TEACHER },
+    });
+
     for (const lesson of lessons) {
       if (lesson.status === 'cancelled' || lesson.status === 'completed') {
         continue;
+      }
+
+      const targets = [lesson.studentId];
+      if (teacher && teacher.id !== lesson.studentId) {
+        targets.push(teacher.id);
       }
 
       const [sh, sm] = lesson.plannedStart.split(':').map(Number);
@@ -59,12 +69,14 @@ export class ReminderService {
         !this.notified.has(beforeKey)
       ) {
         this.notified.add(beforeKey);
-        await this.realtime.notify(lesson.studentId, 'lesson:reminder', {
-          kind: 'before',
-          lesson,
-          minutesLeft: startMinutes - nowMinutes,
-          message: `${lesson.plannedStart} 的课还有 ${startMinutes - nowMinutes} 分钟开始`,
-        });
+        for (const t of targets) {
+          await this.realtime.notify(t, 'lesson:reminder', {
+            kind: 'before',
+            lesson,
+            minutesLeft: startMinutes - nowMinutes,
+            message: `${lesson.plannedStart} 的课还有 ${startMinutes - nowMinutes} 分钟开始`,
+          });
+        }
       }
 
       // 到点上课
@@ -75,12 +87,14 @@ export class ReminderService {
         !this.notified.has(startKey)
       ) {
         this.notified.add(startKey);
-        await this.realtime.notify(lesson.studentId, 'lesson:reminder', {
-          kind: 'start',
-          lesson,
-          minutesLeft: 0,
-          message: `上课时间到了（${lesson.plannedStart}）`,
-        });
+        for (const t of targets) {
+          await this.realtime.notify(t, 'lesson:reminder', {
+            kind: 'start',
+            lesson,
+            minutesLeft: 0,
+            message: `上课时间到了（${lesson.plannedStart}）`,
+          });
+        }
       }
 
       // 下课前 5 分钟提醒
@@ -91,12 +105,14 @@ export class ReminderService {
         !this.notified.has(endSoonKey)
       ) {
         this.notified.add(endSoonKey);
-        await this.realtime.notify(lesson.studentId, 'lesson:reminder', {
-          kind: 'endSoon',
-          lesson,
-          minutesLeft: endMinutes - nowMinutes,
-          message: `还有 ${endMinutes - nowMinutes} 分钟下课`,
-        });
+        for (const t of targets) {
+          await this.realtime.notify(t, 'lesson:reminder', {
+            kind: 'endSoon',
+            lesson,
+            minutesLeft: endMinutes - nowMinutes,
+            message: `还有 ${endMinutes - nowMinutes} 分钟下课`,
+          });
+        }
       }
 
       // 到点下课 —— 响铃
@@ -107,12 +123,14 @@ export class ReminderService {
         !this.notified.has(endKey)
       ) {
         this.notified.add(endKey);
-        await this.realtime.notify(lesson.studentId, 'lesson:reminder', {
-          kind: 'end',
-          lesson,
-          minutesLeft: 0,
-          message: '下课时间到了',
-        });
+        for (const t of targets) {
+          await this.realtime.notify(t, 'lesson:reminder', {
+            kind: 'end',
+            lesson,
+            minutesLeft: 0,
+            message: '下课时间到了',
+          });
+        }
       }
     }
 

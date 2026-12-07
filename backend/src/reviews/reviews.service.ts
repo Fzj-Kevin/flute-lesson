@@ -28,9 +28,19 @@ export class ReviewsService {
     return { dimensions: SCORE_DIMENSIONS, tags: TAG_OPTIONS };
   }
 
+  /**
+   * 列出评语。
+   * - 学生：只看老师写给自己的
+   * - 老师：看全部（他需要回顾和导出自己写的评语）
+   */
   async list(userId: string) {
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (!user) return [];
+
+    const where = user.role === UserRole.TEACHER ? {} : { studentId: userId };
+
     return this.reviews.find({
-      where: { studentId: userId },
+      where,
       order: { date: 'DESC', createdAt: 'DESC' },
     });
   }
@@ -47,17 +57,20 @@ export class ReviewsService {
 
   async create(userId: string, input: ReviewInput) {
     const teacher = await this.findTeacher();
+    const student = await this.findStudent();
 
     // 关联课程（如果有）
     let lessonId = input.lessonId ?? null;
     let type = 'flute';
     if (lessonId) {
       const lesson = await this.lessons.findOne({ where: { id: lessonId } });
-      if (lesson) type = lesson.type;
+      if (lesson) {
+        type = lesson.type;
+      }
     } else {
       // 找当天对应的课程
       const lesson = await this.lessons.findOne({
-        where: { studentId: userId, date: input.date },
+        where: { studentId: student.id, date: input.date },
         order: { plannedStart: 'ASC' },
       });
       if (lesson) {
@@ -78,7 +91,7 @@ export class ReviewsService {
 
     const review = this.reviews.create({
       lessonId,
-      studentId: userId,
+      studentId: student.id,
       teacherId: teacher.id,
       date: input.date,
       scores: input.scores ?? {},
@@ -87,7 +100,8 @@ export class ReviewsService {
       teacherNote: input.teacherNote ?? '',
       rating,
       acknowledged: false,
-    });    return this.reviews.save(review);
+    });
+    return this.reviews.save(review);
   }
 
   async update(id: string, userId: string, input: Partial<ReviewInput>) {
@@ -118,9 +132,12 @@ export class ReviewsService {
     return this.reviews.save(review);
   }
 
-  /** 学生确认已读 */
+  /** 学生确认已读（只有学生本人能确认） */
   async acknowledge(id: string, userId: string) {
     const review = await this.get(id, userId);
+    if (review.studentId !== userId) {
+      throw new NotFoundException('评语不存在');
+    }
     review.acknowledged = true;
     return this.reviews.save(review);
   }
@@ -147,6 +164,7 @@ export class ReviewsService {
       throw new NotFoundException('不是有效的评语文件');
     }
     const teacher = await this.findTeacher();
+    const student = await this.findStudent();
     let imported = 0;
     let updated = 0;
 
@@ -154,7 +172,7 @@ export class ReviewsService {
       if (!item?.date) continue;
 
       const existing = await this.reviews.findOne({
-        where: { studentId: userId, date: item.date },
+        where: { studentId: student.id, date: item.date },
         order: { createdAt: 'DESC' },
       });
 
@@ -174,13 +192,13 @@ export class ReviewsService {
           buildComment(item.scores ?? {}, item.tags ?? [], item.type);
 
         const lesson = await this.lessons.findOne({
-          where: { studentId: userId, date: item.date },
+          where: { studentId: student.id, date: item.date },
           order: { plannedStart: 'ASC' },
         });
 
         const review = this.reviews.create({
           lessonId: lesson?.id ?? null,
-          studentId: userId,
+          studentId: student.id,
           teacherId: teacher.id,
           date: item.date,
           scores: item.scores ?? {},
@@ -222,5 +240,11 @@ export class ReviewsService {
     const teacher = await this.users.findOne({ where: { role: UserRole.TEACHER } });
     if (!teacher) throw new NotFoundException('未找到老师账号');
     return teacher;
+  }
+
+  async findStudent(): Promise<User> {
+    const student = await this.users.findOne({ where: { role: UserRole.STUDENT } });
+    if (!student) throw new NotFoundException('未找到学生账号');
+    return student;
   }
 }

@@ -44,17 +44,29 @@ export class LessonsService {
      课表
      ============================================================ */
 
+  /**
+   * 课表。
+   * - 学生：看自己的课表
+   * - 老师：看全部（课表是他排的）
+   */
   async listSchedules(userId: string): Promise<Schedule[]> {
+    const user = await this.users.findOne({ where: { id: userId } });
+    const where =
+      user?.role === UserRole.TEACHER
+        ? { active: true }
+        : { studentId: userId, active: true };
+
     return this.schedules.find({
-      where: { studentId: userId, active: true },
+      where,
       order: { weekday: 'ASC', startTime: 'ASC' },
     });
   }
 
   async createSchedule(userId: string, input: ScheduleInput) {
     const teacher = await this.findTeacher();
+    const student = await this.findStudent();
     const schedule = this.schedules.create({
-      studentId: userId,
+      studentId: student.id,
       teacherId: teacher.id,
       weekday: input.weekday,
       startTime: input.startTime,
@@ -68,8 +80,7 @@ export class LessonsService {
   }
 
   async updateSchedule(id: string, userId: string, input: Partial<ScheduleInput>) {
-    const schedule = await this.schedules.findOne({ where: { id, studentId: userId } });
-    if (!schedule) throw new NotFoundException('课表项不存在');
+    const schedule = await this.getSchedule(id, userId);
 
     Object.assign(schedule, {
       weekday: input.weekday ?? schedule.weekday,
@@ -84,11 +95,22 @@ export class LessonsService {
   }
 
   async deleteSchedule(id: string, userId: string) {
-    const schedule = await this.schedules.findOne({ where: { id, studentId: userId } });
-    if (!schedule) throw new NotFoundException('课表项不存在');
+    const schedule = await this.getSchedule(id, userId);
     schedule.active = false;
     await this.schedules.save(schedule);
     return { ok: true };
+  }
+
+  /** 课表项：老师可操作任意，学生只能操作自己的 */
+  private async getSchedule(id: string, userId: string) {
+    const schedule = await this.schedules.findOne({ where: { id } });
+    if (!schedule) throw new NotFoundException('课表项不存在');
+
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (user?.role !== UserRole.TEACHER && schedule.studentId !== userId) {
+      throw new NotFoundException('课表项不存在');
+    }
+    return schedule;
   }
 
   /* ============================================================
@@ -98,7 +120,10 @@ export class LessonsService {
   async listLessons(userId: string, from?: string, to?: string) {
     const where: any = {};
     // 老师看全部，学生的课两边都能看
-    where.studentId = userId;
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (user?.role !== UserRole.TEACHER) {
+      where.studentId = userId;
+    }
     if (from && to) where.date = Between(from, to);
     return this.lessons.find({ where, order: { date: 'DESC', plannedStart: 'ASC' } });
   }
@@ -116,8 +141,9 @@ export class LessonsService {
 
   async createLesson(userId: string, input: LessonInput) {
     const teacher = await this.findTeacher();
+    const student = await this.findStudent();
     const lesson = this.lessons.create({
-      studentId: userId,
+      studentId: student.id,
       teacherId: teacher.id,
       scheduleId: input.scheduleId ?? null,
       date: input.date,
@@ -163,7 +189,7 @@ export class LessonsService {
     const plannedMinutes = sh * 60 + sm;
     if (Math.abs(nowMinutes - plannedMinutes) <= 5) {
       await this.gamification.award(
-        userId,
+        lesson.studentId,
         POINT_RULES.on_time_start,
         '准时开始上课',
         'lesson',
@@ -196,7 +222,7 @@ export class LessonsService {
     // 首次完成这节课才给奖励，避免重复点击刷分
     if (!wasCompleted) {
       await this.gamification.award(
-        userId,
+        lesson.studentId,
         POINT_RULES.lesson_completed,
         `完成${lesson.type === 'theory' ? '乐理' : '长笛'}课`,
         'lesson',
@@ -217,8 +243,14 @@ export class LessonsService {
    */
   async today(userId: string) {
     const today = this.todayString();
+    const user = await this.users.findOne({ where: { id: userId } });
+    const where =
+      user?.role === UserRole.TEACHER
+        ? { date: today }
+        : { studentId: userId, date: today };
+
     const lessons = await this.lessons.find({
-      where: { studentId: userId, date: today },
+      where,
       order: { plannedStart: 'ASC' },
     });
 
@@ -247,6 +279,7 @@ export class LessonsService {
    */
   async generateWeek(userId: string, weekStart: string): Promise<Lesson[]> {
     const teacher = await this.findTeacher();
+    const student = await this.findStudent();
     const schedules = await this.listSchedules(userId);
     const created: Lesson[] = [];
 
@@ -256,12 +289,12 @@ export class LessonsService {
 
       for (const s of schedules.filter((x) => x.weekday === weekday)) {
         const exists = await this.lessons.findOne({
-          where: { studentId: userId, date, scheduleId: s.id },
+          where: { studentId: student.id, date, scheduleId: s.id },
         });
         if (exists) continue;
 
         const lesson = this.lessons.create({
-          studentId: userId,
+          studentId: student.id,
           teacherId: teacher.id,
           scheduleId: s.id,
           date,
@@ -284,6 +317,12 @@ export class LessonsService {
     const teacher = await this.users.findOne({ where: { role: UserRole.TEACHER } });
     if (!teacher) throw new NotFoundException('未找到老师账号');
     return teacher;
+  }
+
+  async findStudent(): Promise<User> {
+    const student = await this.users.findOne({ where: { role: UserRole.STUDENT } });
+    if (!student) throw new NotFoundException('未找到学生账号');
+    return student;
   }
 
   todayString(): string {
