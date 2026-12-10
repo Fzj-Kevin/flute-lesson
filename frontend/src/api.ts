@@ -1,9 +1,11 @@
 import type {
   Achievement,
+  Assignment,
   Lesson,
   Message,
   Plan,
   PointLog,
+  PracticeLog,
   Resource,
   Review,
   Schedule,
@@ -108,6 +110,8 @@ export const api = {
       patch<Lesson>(`/lessons/${id}`, data),
     start: (id: string) => post<Lesson>(`/lessons/${id}/start`),
     end: (id: string) => post<Lesson>(`/lessons/${id}/end`),
+    attendance: (id: string, attendance: 'attended' | 'missed') =>
+      post<Lesson>(`/lessons/${id}/attendance`, { attendance }),
     remove: (id: string) => del<{ ok: boolean }>(`/lessons/${id}`),
     generateWeek: (weekStart?: string) =>
       post<Lesson[]>('/lessons/generate-week', { weekStart }),
@@ -125,12 +129,16 @@ export const api = {
   reviews: {
     presets: () =>
       get<{ dimensions: ScoreDimension[]; tags: TagOption[] }>('/reviews/presets'),
-    list: () => get<Review[]>('/reviews'),
+    list: (from?: string, to?: string) =>
+      get<Review[]>(
+        `/reviews${from && to ? `?from=${from}&to=${to}` : ''}`,
+      ),
     get: (id: string) => get<Review>(`/reviews/${id}`),
     create: (data: Partial<Review>) => post<Review>('/reviews', data),
     update: (id: string, data: Partial<Review>) =>
       patch<Review>(`/reviews/${id}`, data),
     acknowledge: (id: string) => post<Review>(`/reviews/${id}/acknowledge`),
+    archive: (id: string) => post<Review>(`/reviews/${id}/archive`),
     remove: (id: string) => del<{ ok: boolean }>(`/reviews/${id}`),
     export: () => get<any>('/reviews/export'),
     import: (payload: any) =>
@@ -145,6 +153,31 @@ export const api = {
     pin: (id: string, pinned: boolean) =>
       patch<{ ok: boolean }>(`/messages/${id}/pin`, { pinned }),
     remove: (id: string) => del<{ ok: boolean }>(`/messages/${id}`),
+  },
+
+  assignments: {
+    list: () => get<Assignment[]>('/assignments'),
+    create: (data: Partial<Assignment>) => post<Assignment>('/assignments', data),
+    status: (id: string, status: 'pending' | 'done') =>
+      patch<Assignment>(`/assignments/${id}/status`, { status }),
+    markSeen: (id: string) => post<Assignment>(`/assignments/${id}/seen`),
+    remove: (id: string) => del<{ ok: boolean }>(`/assignments/${id}`),
+    practiceList: (from?: string, to?: string) =>
+      get<PracticeLog[]>(
+        `/assignments/practice${from && to ? `?from=${from}&to=${to}` : ''}`,
+      ),
+    recordPractice: (data: {
+      date: string;
+      minutes: number;
+      note?: string;
+      assignmentId?: string | null;
+    }) => post<PracticeLog>('/assignments/practice', data),
+    updatePractice: (
+      id: string,
+      data: { minutes?: number; note?: string; date?: string },
+    ) => patch<PracticeLog>(`/assignments/practice/${id}`, data),
+    removePractice: (id: string) =>
+      del<{ ok: boolean }>(`/assignments/practice/${id}`),
   },
 
   plans: {

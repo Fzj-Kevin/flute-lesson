@@ -14,6 +14,7 @@ import { GamificationModule } from './gamification/gamification.module';
 import { AiModule } from './ai/ai.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { SeedModule } from './seed/seed.module';
+import { AssignmentsModule } from './assignments/assignments.module';
 import { entities } from './entities';
 import { HealthController } from './health.controller';
 
@@ -54,6 +55,7 @@ function resolveDbPath(): string {
     AiModule,
     RealtimeModule,
     SeedModule,
+    AssignmentsModule,
   ],
   controllers: [HealthController],
 })

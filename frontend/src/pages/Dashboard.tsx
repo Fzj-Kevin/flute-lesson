@@ -4,51 +4,64 @@ import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../context/RealtimeContext';
 import {
+  addDays,
   friendlyDate,
   formatClock,
   formatCountdown,
   formatDuration,
+  lessonTypeLabel,
   todayString,
+  weekStart,
 } from '../lib/datetime';
 import { playChime } from '../lib/bell';
 import type {
   Achievement,
+  Assignment,
   Lesson,
-  Message,
   Plan,
+  PracticeLog,
   Review,
   TodayLesson,
 } from '../types';
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, isTeacher } = useAuth();
   const { connected } = useRealtime();
 
   const [today, setToday] = useState<TodayLesson[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [messages, setMessages] = useState<Message[]>([]);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [points, setPoints] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [newAssignments, setNewAssignments] = useState<Assignment[]>([]);
+  const [allAssignments, setAllAssignments] = useState<Assignment[]>([]);
+  const [weekLogs, setWeekLogs] = useState<PracticeLog[]>([]);
+  const [weekLessons, setWeekLessons] = useState<Lesson[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
-      const [t, r, p, m, g] = await Promise.all([
+      const ws = weekStart();
+      const [t, r, p, g, a, pl, ls] = await Promise.all([
         api.lessons.today(),
         api.reviews.list(),
         api.plans.list(),
-        api.messages.list(),
         api.gamification.achievements(),
+        api.assignments.list(),
+        api.assignments.practiceList(ws, addDays(ws, 6)),
+        api.lessons.list(ws, addDays(ws, 6)),
       ]);
       setToday(t);
       setReviews(r);
       setPlans(p);
-      setMessages(m);
       setAchievements(g.achievements);
       setPoints(g.points);
       setStreak(g.streak);
+      setAllAssignments(a);
+      setNewAssignments(a.filter((x) => !x.seenByStudent));
+      setWeekLogs(pl);
+      setWeekLessons(ls);
     } catch {
       // 静默失败
     } finally {
@@ -62,13 +75,57 @@ export default function Dashboard() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const unread = messages.filter(
-    (m) => !m.read && m.toUserId === user?.id,
-  ).length;
+  // 作业相关操作后广播，仪表盘据此刷新提示
+  useEffect(() => {
+    const onChanged = () => load();
+    window.addEventListener('assignments:seen', onChanged);
+    window.addEventListener('assignments:changed', onChanged);
+    return () => {
+      window.removeEventListener('assignments:seen', onChanged);
+      window.removeEventListener('assignments:changed', onChanged);
+    };
+  }, [load]);
+
   const pendingPlans = plans.filter(
     (p) => p.status === 'pending' || p.status === 'in_progress',
   );
   const unreadReviews = reviews.filter((r) => !r.acknowledged).length;
+  const updatedReviews = reviews.filter(
+    (r) => r.updatedAt && r.updatedAt !== r.createdAt && !r.acknowledged,
+  ).length;
+
+  // 本周按课程统计练习天数（按练习记录的日期，去重计天），老师仪表盘展示
+  const ws = weekStart();
+  // 每条记录归属哪类课：关联作业 -> 作业关联的课堂类型；无关联算长笛
+  const lessonMap = new Map(weekLessons.map((l) => [l.id, l]));
+  const assignmentLessonType = new Map<string, string>();
+  for (const a of allAssignments) {
+    const lesson = a.lessonId ? lessonMap.get(a.lessonId) : null;
+    if (lesson) assignmentLessonType.set(a.id, lesson.type);
+  }
+  const logsByType = (type: 'flute' | 'theory') =>
+    weekLogs.filter((l) => {
+      const t = l.assignmentId
+        ? assignmentLessonType.get(l.assignmentId)
+        : undefined;
+      return (t ?? 'flute') === type;
+    });
+  // 每类课程：本周练习过的天数（同一日期只算一天）/ 应练 6 天（7 天留 1 天休息）
+  const REQUIRED_DAYS = 6;
+  const courseStats = (['flute', 'theory'] as const).map((key) => {
+    const days = new Set(
+      logsByType(key)
+        .filter((l) => l.minutes > 0)
+        .map((l) => l.date),
+    );
+    return {
+      key,
+      label: key === 'theory' ? '乐理' : '长笛',
+      done: days.size,
+      required: REQUIRED_DAYS,
+    };
+  });
+  const weekUnseen = allAssignments.filter((a) => !a.seenByStudent).length;
 
   return (
     <div className="space-y-6">
@@ -82,16 +139,42 @@ export default function Dashboard() {
             {connected ? (
               <span className="text-mint-400">提醒已连接</span>
             ) : (
-              <span className="text-ink-600">提醒未连接</span>
+              <span className="text-ink-600">闹钟提醒未连接</span>
             )}
           </p>
         </div>
 
         <div className="flex gap-2">
           <StatPill label="积分" value={points} accent="brass" />
-          <StatPill label="连续" value={`${streak} 天`} accent="mint" />
+          {!isTeacher && (
+            <StatPill label="连续" value={`${streak} 天`} accent="mint" />
+          )}
         </div>
       </header>
+
+      {!isTeacher && newAssignments.length > 0 && (
+        <div className="card border-rose-500/40 bg-rose-500/10 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-lg">☑</span>
+            <div className="min-w-0 flex-1 text-sm font-medium text-rose-300">
+              白璐晴老师布置了新作业（{newAssignments.length}）
+            </div>
+            <Link
+              to={`/assignments?assignmentIds=${newAssignments.map((x) => x.id).join(',')}`}
+              className="btn-primary px-3 py-1.5 text-xs"
+            >
+              去看看
+            </Link>
+          </div>
+          <ul className="mt-2 space-y-1 pl-7">
+            {newAssignments.map((a) => (
+              <li key={a.id} className="truncate text-xs text-ink-300">
+                · {a.title}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {loading ? (
         <div className="py-20 text-center text-ink-500">载入中…</div>
@@ -121,64 +204,92 @@ export default function Dashboard() {
           </section>
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <QuickCard
-              to="/reviews"
-              icon="✎"
-              title="评语"
-              value={`${unreadReviews} 条未读`}
-              accent="brass"
-            />
-            <QuickCard
-              to="/messages"
-              icon="✉"
-              title="留言"
-              value={unread > 0 ? `${unread} 条未读` : '已读'}
-              accent="rose"
-            />
-            <QuickCard
-              to="/plans"
-              icon="✓"
-              title="练习计划"
-              value={`${pendingPlans.length} 项进行中`}
-              accent="mint"
-            />
+            {!isTeacher && (
+              <QuickCard
+                to="/reviews"
+                icon="✎"
+                title="评语"
+                value={
+                  updatedReviews > 0
+                    ? `${updatedReviews} 条有更新，请重新查看`
+                    : `${unreadReviews} 条未读`
+                }
+                accent="brass"
+              />
+            )}
+            {!isTeacher && (
+              <QuickCard
+                to="/assignments"
+                icon="☑"
+                title="作业"
+                value="布置 · 练习记录"
+                accent="rose"
+              />
+            )}
+            {!isTeacher && (
+              <QuickCard
+                to="/plans"
+                icon="✓"
+                title="练习计划"
+                value={`${pendingPlans.length} 项进行中`}
+                accent="mint"
+              />
+            )}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          {isTeacher && (
             <section>
               <SectionTitle
-                title="待完成的目标"
+                title="本周学生作业完成情况"
                 right={
                   <Link
-                    to="/plans"
+                    to="/assignments"
                     className="text-xs text-ink-500 hover:text-ink-300"
                   >
-                    全部 →
+                    去布置作业 →
                   </Link>
                 }
               />
-              {pendingPlans.length === 0 ? (
-                <EmptyCard text="暂时没有待办目标。" />
+              {weekLogs.length === 0 ? (
+                <EmptyCard text="本周还没有练习记录。" />
               ) : (
-                <div className="card divide-y divide-ink-800">
-                  {pendingPlans.slice(0, 5).map((p) => (
-                    <div key={p.id} className="flex items-start gap-3 px-4 py-3">
-                      <div className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brass-500" />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm text-ink-200">
-                          {p.title}
+                <Link
+                  to="/assignments?focus=practice"
+                  className="card block space-y-3 px-4 py-3 transition hover:border-ink-600"
+                >
+                  {courseStats.map((c) => {
+                    const pct = Math.min(100, (c.done / c.required) * 100);
+                    return (
+                      <div key={c.key}>
+                        <div className="flex items-center justify-between text-xs text-ink-500">
+                          <span className="text-ink-300">{c.label}课</span>
+                          <span className="tabular-nums">
+                            练习 {c.done}/{c.required} 天
+                          </span>
                         </div>
-                        <div className="mt-0.5 text-xs text-ink-500">
-                          {horizonLabel(p.horizon)} · {categoryLabel(p.category)}
-                          {p.targetMinutes > 0 && ` · ${p.targetMinutes} 分钟`}
+                        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-ink-800">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              c.done >= c.required ? 'bg-mint-500' : 'bg-brass-500'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    );
+                  })}
+                  <div className="flex items-center justify-between text-[11px] text-ink-500">
+                    <span>点击查看练习记录</span>
+                    <span>
+                      {weekUnseen > 0 ? `${weekUnseen} 条学生未查看` : '全部已查看'}
+                    </span>
+                  </div>
+                </Link>
               )}
             </section>
+          )}
 
+          {isTeacher ? (
             <section>
               <SectionTitle title="最近解锁的成就" />
               {achievements.filter((a) => a.unlocked).length === 0 ? (
@@ -203,7 +314,68 @@ export default function Dashboard() {
                 </div>
               )}
             </section>
-          </div>
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <section>
+                <SectionTitle
+                  title="待完成的目标"
+                  right={
+                    <Link
+                      to="/plans"
+                      className="text-xs text-ink-500 hover:text-ink-300"
+                    >
+                      全部 →
+                    </Link>
+                  }
+                />
+                {pendingPlans.length === 0 ? (
+                  <EmptyCard text="暂时没有待办目标。" />
+                ) : (
+                  <div className="card divide-y divide-ink-800">
+                    {pendingPlans.slice(0, 5).map((p) => (
+                      <div key={p.id} className="flex items-start gap-3 px-4 py-3">
+                        <div className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-brass-500" />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm text-ink-200">
+                            {p.title}
+                          </div>
+                          <div className="mt-0.5 text-xs text-ink-500">
+                            {horizonLabel(p.horizon)} · {categoryLabel(p.category)}
+                            {p.targetMinutes > 0 && ` · ${p.targetMinutes} 分钟`}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section>
+                <SectionTitle title="最近解锁的成就" />
+                {achievements.filter((a) => a.unlocked).length === 0 ? (
+                  <EmptyCard text="还没有解锁的成就，去完成一节课试试。" />
+                ) : (
+                  <div className="card divide-y divide-ink-800">
+                    {achievements
+                      .filter((a) => a.unlocked)
+                      .slice(-4)
+                      .reverse()
+                      .map((a) => (
+                        <div key={a.id} className="flex items-center gap-3 px-4 py-3">
+                          <span className="text-xl">{a.icon}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm text-ink-200">{a.name}</div>
+                            <div className="mt-0.5 text-xs text-ink-500">
+                              {a.description}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -248,7 +420,7 @@ function StatPill({
 }) {
   const color = accent === 'brass' ? 'text-brass-300' : 'text-mint-400';
   return (
-    <div className="card px-4 py-2.5 text-right">
+    <div className="card px-4 py-2.5 text-center">
       <div className="text-[11px] text-ink-500">{label}</div>
       <div className={`text-lg font-semibold ${color}`}>{value}</div>
     </div>
@@ -334,7 +506,7 @@ function LessonCard({
     }
   }
 
-  const typeLabel = lesson.type === 'theory' ? '乐理课' : '长笛课';
+  const typeLabel = lessonTypeLabel(lesson.type);
 
   return (
     <div

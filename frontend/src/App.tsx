@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { RealtimeProvider } from './context/RealtimeContext';
@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard';
 import Lessons from './pages/Lessons';
 import Reviews from './pages/Reviews';
 import ReviewComposer from './pages/ReviewComposer';
+import Assignments from './pages/Assignments';
 import Messages from './pages/Messages';
 import Plans from './pages/Plans';
 import Resources from './pages/Resources';
@@ -17,6 +18,7 @@ const NAV = [
   { to: '/', label: '仪表盘', icon: '◎' },
   { to: '/lessons', label: '课表', icon: '◷' },
   { to: '/reviews', label: '评语', icon: '✎' },
+  { to: '/assignments', label: '作业', icon: '☑' },
   { to: '/messages', label: '留言', icon: '✉' },
   { to: '/plans', label: '计划', icon: '✓' },
   { to: '/resources', label: '资料', icon: '♫' },
@@ -25,7 +27,6 @@ const NAV = [
 
 function Shell() {
   const { user, isTeacher, logout } = useAuth();
-  const [unread, setUnread] = useState(0);
 
   // 首次交互解锁音频（浏览器要求）
   useEffect(() => {
@@ -65,11 +66,6 @@ function Shell() {
             >
               <span className="w-4 text-center opacity-70">{item.icon}</span>
               {item.label}
-              {item.to === '/messages' && unread > 0 && (
-                <span className="ml-auto rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                  {unread}
-                </span>
-              )}
             </NavLink>
           ))}
 
@@ -104,7 +100,8 @@ function Shell() {
               {user?.displayName}
             </div>
             <div className="text-[11px] text-ink-500">
-              {isTeacher ? '老师' : '学生'} · {user?.points ?? 0} 分
+              {isTeacher ? '' : '学生 · '}
+              {user?.points ?? 0} 分
             </div>
           </div>
           <button
@@ -120,9 +117,23 @@ function Shell() {
       {/* 主内容 */}
       <main className="min-w-0 flex-1">
         {/* 移动端导航 */}
-        <div className="sticky top-0 z-20 flex items-center justify-between border-b border-ink-800 bg-ink-950/90 px-4 py-3 backdrop-blur lg:hidden">
-          <div className="text-base font-semibold text-brass-300">长笛课</div>
-          <div className="flex gap-1 overflow-x-auto">
+        <div className="sticky top-0 z-20 border-b border-ink-800 bg-ink-950/90 backdrop-blur lg:hidden">
+          <div className="flex items-center justify-between px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="text-base font-semibold text-brass-300">长笛课</span>
+              <span className="text-[11px] text-ink-500">
+                {user?.displayName} · {isTeacher ? '老师' : '学生'}
+              </span>
+            </div>
+            <button
+              onClick={logout}
+              className="flex items-center gap-1 rounded-lg border border-ink-700 px-2.5 py-1.5 text-xs text-ink-400 transition hover:border-rose-500/40 hover:text-rose-400"
+              title="退出登录"
+            >
+              ⏻ 退出
+            </button>
+          </div>
+          <div className="flex gap-1 overflow-x-auto px-3 pb-2">
             {NAV.map((item) => (
               <NavLink
                 key={item.to}
@@ -148,6 +159,8 @@ function Shell() {
             <Route path="/lessons" element={<Lessons />} />
             <Route path="/reviews" element={<Reviews />} />
             <Route path="/reviews/compose" element={<ReviewComposer />} />
+            <Route path="/reviews/compose/:id" element={<ReviewComposer />} />
+            <Route path="/assignments" element={<Assignments />} />
             <Route path="/messages" element={<Messages />} />
             <Route path="/plans" element={<Plans />} />
             <Route path="/resources" element={<Resources />} />

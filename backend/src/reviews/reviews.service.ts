@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Between, In, Repository } from 'typeorm';
 import { Lesson, Review, User, UserRole } from '../entities';
 import { buildComment, toExportFile } from './review-presets';
 
@@ -32,17 +32,34 @@ export class ReviewsService {
    * 列出评语。
    * - 学生：只看老师写给自己的
    * - 老师：看全部（他需要回顾和导出自己写的评语）
+   * 可选 from/to 按日期区间过滤（用于「本周」视图）。
    */
-  async list(userId: string) {
+  async list(userId: string, from?: string, to?: string) {
     const user = await this.users.findOne({ where: { id: userId } });
     if (!user) return [];
 
-    const where = user.role === UserRole.TEACHER ? {} : { studentId: userId };
+    // 满一个月的评语自动归档
+    await this.autoArchive();
 
-    return this.reviews.find({
+    const where: any = user.role === UserRole.TEACHER ? {} : { studentId: userId };
+    if (from && to) where.date = Between(from, to);
+
+    const reviews = await this.reviews.find({
       where,
       order: { date: 'DESC', createdAt: 'DESC' },
     });
+
+    // 关联课程信息一起返回（评语页要展示对应课程）
+    const lessonIds = reviews.map((r) => r.lessonId).filter(Boolean) as string[];
+    const lessons = lessonIds.length
+      ? await this.lessons.find({ where: { id: In(lessonIds) } })
+      : [];
+    const lessonMap = new Map(lessons.map((l) => [l.id, l]));
+
+    return reviews.map((r) => ({
+      ...r,
+      lesson: r.lessonId ? lessonMap.get(r.lessonId) ?? null : null,
+    }));
   }
 
   async get(id: string, userId: string) {
@@ -105,12 +122,25 @@ export class ReviewsService {
   }
 
   async update(id: string, userId: string, input: Partial<ReviewInput>) {
-    const review = await this.get(id, userId);
+    const review = await this.requireEditable(id, userId);
 
-    if (input.scores !== undefined) review.scores = input.scores;
-    if (input.tags !== undefined) review.tags = input.tags;
-    if (input.comment !== undefined) review.comment = input.comment;
-    if (input.teacherNote !== undefined) review.teacherNote = input.teacherNote;
+    const changed: string[] = [];
+    if (input.scores !== undefined && JSON.stringify(input.scores) !== JSON.stringify(review.scores)) {
+      review.scores = input.scores;
+      changed.push('评分');
+    }
+    if (input.tags !== undefined && JSON.stringify(input.tags) !== JSON.stringify(review.tags)) {
+      review.tags = input.tags;
+      changed.push('标签');
+    }
+    if (input.comment !== undefined && input.comment !== review.comment) {
+      review.comment = input.comment;
+      changed.push('评语正文');
+    }
+    if (input.teacherNote !== undefined && input.teacherNote !== review.teacherNote) {
+      review.teacherNote = input.teacherNote;
+      changed.push('补充说明');
+    }
     if (input.rating !== undefined) review.rating = input.rating;
 
     // 标签/分数变了但正文没手动改，重新生成
@@ -129,7 +159,38 @@ export class ReviewsService {
       review.rating = this.deriveRating(review.scores, review.tags);
     }
 
+    if (changed.length) {
+      review.updateNote = changed.join('、');
+      // 有更新则重新变为未读，让学生端收到提醒
+      review.acknowledged = false;
+      review.acknowledgedAt = null;
+    }
+
     return this.reviews.save(review);
+  }
+
+  /** 老师手动归档：归档后不可修改 */
+  async archive(id: string, userId: string) {
+    const review = await this.requireTeacher(id, userId);
+    review.archived = true;
+    return this.reviews.save(review);
+  }
+
+  /** 满一个月的评语自动归档 */
+  async autoArchive() {
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - 1);
+    const old = await this.reviews.find({
+      where: { archived: false },
+    });
+    const toArchive = old.filter(
+      (r) => new Date(r.createdAt).getTime() < cutoff.getTime(),
+    );
+    for (const r of toArchive) {
+      r.archived = true;
+      await this.reviews.save(r);
+    }
+    return toArchive.length;
   }
 
   /** 学生确认已读（只有学生本人能确认） */
@@ -139,13 +200,33 @@ export class ReviewsService {
       throw new NotFoundException('评语不存在');
     }
     review.acknowledged = true;
+    review.acknowledgedAt = new Date().toISOString();
     return this.reviews.save(review);
   }
 
   async remove(id: string, userId: string) {
-    const review = await this.get(id, userId);
+    const review = await this.requireEditable(id, userId);
     await this.reviews.remove(review);
     return { ok: true };
+  }
+
+  /** 只有老师能编辑/删除评语 */
+  private async requireTeacher(id: string, userId: string) {
+    const review = await this.get(id, userId);
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (user?.role !== UserRole.TEACHER) {
+      throw new NotFoundException('只有老师可以修改评语');
+    }
+    return review;
+  }
+
+  /** 老师可编辑，且未归档 */
+  private async requireEditable(id: string, userId: string) {
+    const review = await this.requireTeacher(id, userId);
+    if (review.archived) {
+      throw new NotFoundException('评语已归档，不能再修改');
+    }
+    return review;
   }
 
   /* ---------- 导入导出 ---------- */

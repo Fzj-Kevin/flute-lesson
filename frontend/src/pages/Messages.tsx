@@ -2,29 +2,25 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { relativeTime } from '../lib/datetime';
-import { playChime } from '../lib/bell';
 import type { Message } from '../types';
 
 export default function Messages() {
-  const { user, isTeacher } = useAuth();
+  const { user } = useAuth();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [text, setText] = useState('');
+  const [content, setContent] = useState('');
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     try {
-      const [msgs, u] = await Promise.all([
-        api.messages.list(),
-        api.messages.unreadCount(),
-      ]);
-      setMessages(msgs);
-      // 进入页面自动标记已读
-      if (u.count > 0) {
-        await api.messages.markRead();
-      }
+      const list = await api.messages.list();
+      setMessages(list);
+      await api.messages.markRead().catch(() => null);
     } catch {
       // 忽略
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -32,101 +28,136 @@ export default function Messages() {
     load();
   }, [load]);
 
+  // 新留言实时到达时刷新
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+    const onNew = () => load();
+    window.addEventListener('messages:new', onNew);
+    return () => window.removeEventListener('messages:new', onNew);
+  }, [load]);
 
   async function send() {
-    if (!text.trim()) return;
+    if (!content.trim()) return;
     setBusy(true);
     try {
-      await api.messages.send(text.trim());
-      setText('');
-      playChime();
+      await api.messages.send(content.trim());
+      setContent('');
       await load();
-    } catch {
-      // 忽略
     } finally {
       setBusy(false);
     }
   }
+
+  async function togglePin(m: Message) {
+    await api.messages.pin(m.id, !m.pinned);
+    await load();
+  }
+
+  async function remove(m: Message) {
+    if (!confirm('确定删除这条留言？')) return;
+    await api.messages.remove(m.id);
+    await load();
+  }
+
+  // 置顶在前，其余按时间倒序
+  const sorted = [...messages].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+  const unread = sorted.filter((m) => m.toUserId === user?.id && !m.read).length;
 
   return (
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-semibold text-ink-100">留言</h1>
         <p className="mt-1 text-sm text-ink-500">
-          {isTeacher
-            ? '学生给你留的消息。会实时提醒。'
-            : '给老师的留言。发出去后老师会收到提醒。'}
+          和老师 / 学生互相留言。
+          {unread > 0 && ` 有 ${unread} 条未读。`}
         </p>
       </header>
 
-      {/* 消息列表 */}
-      <div className="card flex max-h-[60vh] min-h-[320px] flex-col">
-        <div className="flex-1 space-y-3 overflow-y-auto p-5">
-          {messages.length === 0 ? (
-            <div className="py-16 text-center text-sm text-ink-600">
-              还没有留言。说点什么吧。
-            </div>
-          ) : (
-            messages.map((m) => {
-              const mine = m.fromUserId === user?.id;
-              return (
-                <div
-                  key={m.id}
-                  className={`flex ${mine ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className={`max-w-[80%] rounded-2xl px-4 py-3 ${
+      {/* 写留言 */}
+      <section className="card space-y-3 p-4">
+        <textarea
+          className="input min-h-[80px] resize-y"
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          placeholder="写点什么…"
+        />
+        <div className="flex justify-end">
+          <button
+            onClick={send}
+            disabled={busy || !content.trim()}
+            className="btn-primary"
+          >
+            {busy ? '发送中…' : '发送'}
+          </button>
+        </div>
+      </section>
+
+      {/* 留言列表 */}
+      {loading ? (
+        <div className="card px-4 py-16 text-center text-sm text-ink-600">
+          载入中…
+        </div>
+      ) : sorted.length === 0 ? (
+        <div className="card px-4 py-16 text-center text-sm text-ink-600">
+          还没有留言。
+        </div>
+      ) : (
+        <div ref={listRef} className="space-y-2">
+          {sorted.map((m) => {
+            const mine = m.fromUserId === user?.id;
+            return (
+              <div
+                key={m.id}
+                className={`card px-4 py-3 ${
+                  m.pinned ? 'border-brass-500/40 bg-brass-500/5' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs">
+                  <span
+                    className={`chip px-2 py-0.5 text-[11px] ${
                       mine
-                        ? 'bg-brass-500/15 text-ink-100'
-                        : 'bg-ink-800 text-ink-200'
+                        ? 'bg-mint-500/15 text-mint-400'
+                        : 'bg-brass-500/15 text-brass-300'
                     }`}
                   >
-                    {m.pinned && (
-                      <div className="mb-1 text-[10px] text-brass-400">📌 置顶</div>
-                    )}
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                      {m.content}
-                    </p>
-                    <div className="mt-1 text-[10px] text-ink-500">
-                      {mine ? '我' : isTeacher ? '学生' : '老师'} ·{' '}
-                      {relativeTime(m.createdAt)}
-                    </div>
-                  </div>
+                    {mine ? '我发出的' : '收到的'}
+                  </span>
+                  {m.pinned && (
+                    <span className="text-[11px] text-brass-300">📌 置顶</span>
+                  )}
+                  {!mine && !m.read && (
+                    <span className="text-[11px] text-rose-400">未读</span>
+                  )}
+                  <span className="ml-auto text-ink-600">
+                    {relativeTime(m.createdAt)}
+                  </span>
                 </div>
-              );
-            })
-          )}
-          <div ref={bottomRef} />
+                <div className="mt-1.5 whitespace-pre-wrap break-words text-sm text-ink-200">
+                  {m.content}
+                </div>
+                <div className="mt-2 flex justify-end gap-2">
+                  <button
+                    onClick={() => togglePin(m)}
+                    className="btn-subtle px-2.5 py-1 text-xs"
+                  >
+                    {m.pinned ? '取消置顶' : '置顶'}
+                  </button>
+                  {mine && (
+                    <button
+                      onClick={() => remove(m)}
+                      className="btn-subtle px-2.5 py-1 text-xs text-rose-400"
+                    >
+                      删除
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
-
-        {/* 输入 */}
-        <div className="border-t border-ink-800 p-4">
-          <div className="flex gap-2">
-            <textarea
-              className="input min-h-[52px] flex-1 resize-y"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              placeholder="写点什么…（Ctrl + Enter 发送）"
-            />
-            <button
-              onClick={send}
-              disabled={busy || !text.trim()}
-              className="btn-primary self-end"
-            >
-              发送
-            </button>
-          </div>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

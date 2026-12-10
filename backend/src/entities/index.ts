@@ -155,6 +155,13 @@ export class Lesson {
   @Column({ default: 'planned' })
   status: 'planned' | 'in_progress' | 'completed' | 'cancelled';
 
+  /**
+   * 出勤标记：过了上课时间却既没开始也没结束时，师生可标记这节课是否上了。
+   * null = 未标记，attended = 已上课，missed = 未上课。
+   */
+  @Column({ type: 'varchar', nullable: true })
+  attendance: 'attended' | 'missed' | null;
+
   @Column({ default: '' })
   content: string;
 
@@ -216,6 +223,18 @@ export class Review {
   /** 是否已读（学生看过） */
   @Column({ default: false })
   acknowledged: boolean;
+
+  /** 学生确认已读的时间 */
+  @Column({ type: 'varchar', nullable: true })
+  acknowledgedAt: string | null;
+
+  /** 归档后不可再修改；创建满一个月自动归档 */
+  @Column({ default: false })
+  archived: boolean;
+
+  /** 最近一次修改涉及的部位（如「评语正文、评分」） */
+  @Column({ type: 'text', default: '' })
+  updateNote: string;
 
   @CreateDateColumn()
   createdAt: Date;
@@ -411,6 +430,83 @@ export class PointLog {
 }
 
 /**
+ * 作业 —— 老师布置，学生完成后按天记录练习情况。
+ */
+@Entity('assignments')
+export class Assignment {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
+  studentId: string;
+
+  @Column()
+  teacherId: string;
+
+  /** 来源课程（可为空） */
+  @Column({ nullable: true })
+  lessonId: string | null;
+
+  @Column()
+  title: string;
+
+  @Column({ type: 'text', default: '' })
+  description: string;
+
+  /** 截止日期 YYYY-MM-DD（可为空） */
+  @Column({ nullable: true })
+  dueDate: string | null;
+
+  @Column({ default: 'pending' })
+  status: 'pending' | 'done';
+
+  /** 学生是否已在仪表盘查看过这条新作业 */
+  @Column({ default: false })
+  seenByStudent: boolean;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+/**
+ * 练功记录 —— 学生对某天的练习打卡（每天一条）。
+ */
+@Entity('practice_logs')
+@Index(['studentId', 'date'])
+export class PracticeLog {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
+  studentId: string;
+
+  /** 关联作业（可为空，表示自由练习） */
+  @Column({ nullable: true })
+  assignmentId: string | null;
+
+  /** 练习日期 YYYY-MM-DD */
+  @Column()
+  date: string;
+
+  /** 练习时长（分钟） */
+  @Column({ default: 0 })
+  minutes: number;
+
+  /** 练习内容 / 备注 */
+  @Column({ type: 'text', default: '' })
+  note: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}
+
+/**
  * 导出全部实体，供 TypeOrmModule.forRoot 使用。
  */
 export const entities = [
@@ -423,4 +519,6 @@ export const entities = [
   Resource,
   Achievement,
   PointLog,
+  Assignment,
+  PracticeLog,
 ];

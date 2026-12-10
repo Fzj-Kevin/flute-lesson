@@ -91,6 +91,13 @@ export const ACHIEVEMENTS: AchievementPreset[] = [
     icon: '⏱️',
     pointsRequired: 600,
   },
+  {
+    code: 'practice_daily',
+    name: '每日练功',
+    description: '坚持记录每天的练习',
+    icon: '📝',
+    pointsRequired: 300,
+  },
 ];
 
 /** 积分奖励规则 */

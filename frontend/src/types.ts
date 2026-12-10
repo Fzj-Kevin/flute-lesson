@@ -38,6 +38,7 @@ export interface Lesson {
   actualEnd: string | null;
   durationMinutes: number;
   status: 'planned' | 'in_progress' | 'completed' | 'cancelled';
+  attendance: 'attended' | 'missed' | null;
   content: string;
   homework: string;
 }
@@ -76,7 +77,38 @@ export interface Review {
   teacherNote: string;
   rating: number;
   acknowledged: boolean;
+  acknowledgedAt: string | null;
+  archived: boolean;
+  updateNote: string;
   createdAt: string;
+  updatedAt?: string;
+  /** 关联的课程信息 */
+  lesson?: Lesson | null;
+}
+
+export interface Assignment {
+  id: string;
+  studentId: string;
+  teacherId: string;
+  lessonId: string | null;
+  title: string;
+  description: string;
+  dueDate: string | null;
+  status: 'pending' | 'done';
+  seenByStudent: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PracticeLog {
+  id: string;
+  studentId: string;
+  assignmentId: string | null;
+  date: string;
+  minutes: number;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Message {

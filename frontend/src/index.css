@@ -85,6 +85,15 @@
          placeholder:text-ink-600 focus:border-brass-500/60 focus:bg-ink-900;
 }
 
+/* 下拉框：右侧给原生箭头留出空间，避免箭头贴边 */
+select.input {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%237d8697' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.9rem center;
+}
+
 @utility label {
   @apply mb-1.5 block text-xs font-medium text-ink-400;
 }
@@ -165,6 +174,32 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-ink-600);
   background-clip: content-box;
+}
+
+/* 日期选择器：让日历图标更亮、更明显 */
+input[type='date'] {
+  color-scheme: dark;
+}
+input[type='date']::-webkit-calendar-picker-indicator {
+  opacity: 0.85;
+  filter: invert(0.8);
+  cursor: pointer;
+}
+input[type='date']::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+
+/* 时间选择器：时钟图标同样提亮 */
+input[type='time'] {
+  color-scheme: dark;
+}
+input[type='time']::-webkit-calendar-picker-indicator {
+  opacity: 0.85;
+  filter: invert(0.8);
+  cursor: pointer;
+}
+input[type='time']::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
 }
 
 @keyframes fade-up {

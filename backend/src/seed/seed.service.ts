@@ -41,13 +41,18 @@ export class SeedService implements OnApplicationBootstrap {
       student = await this.users.save(
         this.users.create({
           username: 'student',
-          displayName: '我',
+          displayName: '冯振坚',
           passwordHash: await bcrypt.hash('student123', 10),
           role: UserRole.STUDENT,
           avatarColor: '#f59e0b',
         }),
       );
       this.logger.log('已创建学生账号 student / student123');
+    } else if (student.displayName === '我') {
+      // 旧数据的默认昵称「我」迁移为真实姓名，不覆盖用户自定义过的名字
+      student.displayName = '冯振坚';
+      await this.users.save(student);
+      this.logger.log('已将学生昵称更新为 冯振坚');
     }
 
     let teacher = await this.users.findOne({ where: { role: UserRole.TEACHER } });
@@ -62,6 +67,11 @@ export class SeedService implements OnApplicationBootstrap {
         }),
       );
       this.logger.log('已创建老师账号 teacher / teacher123');
+    } else if (teacher.displayName === '老师' || teacher.displayName === '白老师') {
+      // 旧数据的默认昵称迁移为「白璐晴老师」，不覆盖自定义过的名字
+      teacher.displayName = '白璐晴老师';
+      await this.users.save(teacher);
+      this.logger.log('已将老师昵称更新为 白璐晴老师');
     }
 
     /* ---------- 课表：周三长笛，周五乐理 ---------- */
@@ -90,6 +100,19 @@ export class SeedService implements OnApplicationBootstrap {
         }),
       ]);
       this.logger.log('已创建默认课表：周三 10:00-11:00 长笛，周五 10:00-12:00 乐理');
+    }
+
+    /* ---------- 课表时间迁移：乐理课改为周五 10:15-12:30 ---------- */
+    const theorySchedules = await this.schedules.find({
+      where: { weekday: 5, type: LessonType.THEORY, active: true },
+    });
+    for (const s of theorySchedules) {
+      if (s.startTime !== '10:15' || s.endTime !== '12:30') {
+        s.startTime = '10:15';
+        s.endTime = '12:30';
+        await this.schedules.save(s);
+        this.logger.log('已将乐理课时间更新为 周五 10:15-12:30');
+      }
     }
 
     /* ---------- 资料库 ---------- */

@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -55,8 +56,12 @@ export class ReviewsController {
   }
 
   @Get()
-  list(@Req() req: any) {
-    return this.reviews.list(req.user.id);
+  list(
+    @Req() req: any,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.reviews.list(req.user.id, from, to);
   }
 
   @Get('export')
@@ -91,6 +96,11 @@ export class ReviewsController {
   @Post(':id/acknowledge')
   acknowledge(@Req() req: any, @Param('id') id: string) {
     return this.reviews.acknowledge(id, req.user.id);
+  }
+
+  @Post(':id/archive')
+  archive(@Req() req: any, @Param('id') id: string) {
+    return this.reviews.archive(id, req.user.id);
   }
 
   @Delete(':id')

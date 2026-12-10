@@ -162,6 +162,15 @@ export class LessonsController {
     return this.lessons.endLesson(id, req.user.id);
   }
 
+  @Post(':id/attendance')
+  attendance(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: { attendance: 'attended' | 'missed' },
+  ) {
+    return this.lessons.markAttendance(id, req.user.id, body?.attendance);
+  }
+
   @Delete(':id')
   remove(@Req() req: any, @Param('id') id: string) {
     return this.lessons.deleteLesson(id, req.user.id);

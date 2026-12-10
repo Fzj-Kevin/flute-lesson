@@ -10,6 +10,7 @@ import {
 } from '../entities';
 import { GamificationService } from '../gamification/gamification.service';
 import { POINT_RULES } from '../gamification/gamification-presets';
+import { RealtimeService } from '../realtime/realtime.service';
 
 export interface ScheduleInput {
   weekday: number;
@@ -29,6 +30,7 @@ export interface LessonInput {
   scheduleId?: string | null;
   content?: string;
   homework?: string;
+  attendance?: 'attended' | 'missed' | null;
 }
 
 @Injectable()
@@ -38,6 +40,7 @@ export class LessonsService {
     @InjectRepository(Lesson) private readonly lessons: Repository<Lesson>,
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly gamification: GamificationService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   /* ============================================================
@@ -169,6 +172,44 @@ export class LessonsService {
       homework: input.homework ?? lesson.homework,
       status: input.status ?? lesson.status,
     });
+    if (input.attendance !== undefined) {
+      lesson.attendance = input.attendance;
+    }
+    return this.lessons.save(lesson);
+  }
+
+  /**
+   * 标记出勤 —— 用于「已过期但没点开始/结束」的课。
+   * attended：已上课（按计划时长记为完成）；missed：未上课（标记取消）。
+   */
+  async markAttendance(id: string, userId: string, attendance: 'attended' | 'missed') {
+    const lesson = await this.getLesson(id, userId);
+    lesson.attendance = attendance;
+
+    if (attendance === 'attended') {
+      const wasCompleted = lesson.status === 'completed';
+      if (!lesson.actualStart) lesson.actualStart = new Date().toISOString();
+      lesson.actualEnd = lesson.actualEnd ?? new Date().toISOString();
+      const [sh, sm] = lesson.plannedStart.split(':').map(Number);
+      const [eh, em] = lesson.plannedEnd.split(':').map(Number);
+      lesson.durationMinutes = Math.max(0, eh * 60 + em - (sh * 60 + sm));
+      lesson.status = 'completed';
+
+      const saved = await this.lessons.save(lesson);
+      if (!wasCompleted) {
+        await this.gamification.award(
+          lesson.studentId,
+          POINT_RULES.lesson_completed,
+          `补记完成${lesson.type === 'theory' ? '乐理' : '长笛'}课`,
+          'lesson',
+        );
+      }
+      return saved;
+    }
+
+    // 未上课
+    lesson.status = 'cancelled';
+    lesson.durationMinutes = 0;
     return this.lessons.save(lesson);
   }
 
@@ -181,6 +222,22 @@ export class LessonsService {
     lesson.status = 'in_progress';
 
     const saved = await this.lessons.save(lesson);
+
+    // 通知另一位：课程已开始
+    await this.realtime.notify(lesson.studentId, 'lesson:started', {
+      id: saved.id,
+      date: saved.date,
+      type: saved.type,
+      plannedStart: saved.plannedStart,
+      plannedEnd: saved.plannedEnd,
+    });
+    await this.realtime.notify(lesson.teacherId, 'lesson:started', {
+      id: saved.id,
+      date: saved.date,
+      type: saved.type,
+      plannedStart: saved.plannedStart,
+      plannedEnd: saved.plannedEnd,
+    });
 
     // 准点开始有额外奖励
     const now = new Date();

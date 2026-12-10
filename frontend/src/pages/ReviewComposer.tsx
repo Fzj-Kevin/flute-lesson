@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, streamSuggestion } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { friendlyDate, todayString } from '../lib/datetime';
@@ -15,6 +15,10 @@ import type {
 export default function ReviewComposer() {
   const { isTeacher } = useAuth();
   const navigate = useNavigate();
+  const { id: editId } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const presetLessonId = searchParams.get('lessonId') ?? '';
+  const isEdit = !!editId;
 
   const [dimensions, setDimensions] = useState<ScoreDimension[]>([]);
   const [tagOptions, setTagOptions] = useState<TagOption[]>([]);
@@ -34,6 +38,7 @@ export default function ReviewComposer() {
   const [aiHint, setAiHint] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [archived, setArchived] = useState(false);
 
   const commentRef = useRef<HTMLTextAreaElement>(null);
 
@@ -51,6 +56,30 @@ export default function ReviewComposer() {
         setLessons(l);
         setPrevious(revs);
 
+        // 编辑模式：回填已有评语
+        if (editId) {
+          const existing = revs.find((r) => r.id === editId) ?? (await api.reviews.get(editId));
+          if (existing) {
+            setLessonId(existing.lessonId ?? '');
+            setDate(existing.date);
+            setScores(existing.scores ?? {});
+            setTags(existing.tags ?? []);
+            setComment(existing.comment ?? '');
+            setTeacherNote(existing.teacherNote ?? '');
+            setArchived(existing.archived);
+          }
+        } else if (presetLessonId) {
+          // 从某节课点进来：默认选中该课程
+          const lesson = l.find((x) => x.id === presetLessonId);
+          setLessonId(presetLessonId);
+          if (lesson) setDate(lesson.date);
+        } else if (l.length > 0) {
+          // 默认选择最近的一堂课（已上或未上均可）
+          const latest = mostRecentLesson(l);
+          setLessonId(latest.id);
+          setDate(latest.date);
+        }
+
         const pl = await api.plans.list();
         setPlans(pl);
 
@@ -60,7 +89,7 @@ export default function ReviewComposer() {
         // 忽略
       }
     })();
-  }, []);
+  }, [editId]);
 
   /* ---------- 选课 ---------- */
   const selectedLesson = lessons.find((l) => l.id === lessonId);
@@ -119,6 +148,7 @@ export default function ReviewComposer() {
 
   /* ---------- Tab 键监听 ---------- */
   useEffect(() => {
+    if (archived) return;
     const onKeyDown = (e: KeyboardEvent) => {
       // Tab 键在评语框里触发 AI 生成
       const isTextarea =
@@ -139,14 +169,23 @@ export default function ReviewComposer() {
     setBusy(true);
     setError('');
     try {
-      await api.reviews.create({
-        lessonId: lessonId || undefined,
-        date,
-        scores,
-        tags,
-        comment,
-        teacherNote,
-      });
+      if (isEdit && editId) {
+        await api.reviews.update(editId, {
+          scores,
+          tags,
+          comment,
+          teacherNote,
+        });
+      } else {
+        await api.reviews.create({
+          lessonId: lessonId || undefined,
+          date,
+          scores,
+          tags,
+          comment,
+          teacherNote,
+        });
+      }
       playChime();
       navigate('/reviews');
     } catch (e: any) {
@@ -176,7 +215,9 @@ export default function ReviewComposer() {
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink-100">写评语</h1>
+        <h1 className="text-2xl font-semibold text-ink-100">
+          {isEdit ? '编辑评语' : '写评语'}
+        </h1>
         <p className="mt-1 text-sm text-ink-500">
           点选打分和标签即可，不用打字。按 Tab 键让 AI 帮你写正文。
         </p>
@@ -196,7 +237,7 @@ export default function ReviewComposer() {
               {lessons.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.date} · {l.type === 'theory' ? '乐理' : '长笛'} ·{' '}
-                  {l.plannedStart}
+                  {l.plannedStart}–{l.plannedEnd}
                 </option>
               ))}
             </select>
@@ -215,6 +256,27 @@ export default function ReviewComposer() {
           <div className="mt-3 text-xs text-ink-500">
             {friendlyDate(selectedLesson.date)} ·{' '}
             {selectedLesson.plannedStart}–{selectedLesson.plannedEnd}
+          </div>
+        )}
+
+        {archived && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-ink-700 bg-ink-900/60 px-3 py-2 text-xs text-ink-400">
+            <span className="chip bg-ink-700/50 text-ink-300">已归档</span>
+            这条评语已归档，不能再修改。可以复制内容另存。
+            <button
+              onClick={() => {
+                const text = [
+                  comment,
+                  teacherNote ? `补充：${teacherNote}` : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n');
+                navigator.clipboard?.writeText(text);
+              }}
+              className="btn-subtle ml-auto px-2.5 py-1 text-xs"
+            >
+              复制评语
+            </button>
           </div>
         )}
       </section>
@@ -237,6 +299,7 @@ export default function ReviewComposer() {
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button
                     key={n}
+                    disabled={archived}
                     onClick={() =>
                       setScores((prev) => {
                         const next = { ...prev };
@@ -271,18 +334,21 @@ export default function ReviewComposer() {
           options={good}
           selected={tags}
           onToggle={toggleTag}
+          disabled={archived}
         />
         <TagGroup
           title="需要改进的地方"
           options={bad}
           selected={tags}
           onToggle={toggleTag}
+          disabled={archived}
         />
         <TagGroup
           title="下次的练习建议"
           options={sug}
           selected={tags}
           onToggle={toggleTag}
+          disabled={archived}
         />
       </section>
 
@@ -296,7 +362,7 @@ export default function ReviewComposer() {
             <span className="text-[11px] text-ink-600">{aiHint}</span>
             <button
               onClick={generate}
-              disabled={streaming}
+              disabled={streaming || archived}
               className="btn-primary px-3 py-1.5 text-xs"
             >
               {streaming ? '生成中…' : 'AI 生成 (Tab)'}
@@ -309,15 +375,19 @@ export default function ReviewComposer() {
           className="input min-h-[160px] resize-y leading-relaxed"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
+          readOnly={archived}
           placeholder="点上面的标签后，按 Tab 键自动生成；也可以自己写。"
         />
 
         <div className="mt-3">
-          <label className="label">给 AI 的额外要求（可选）</label>
+          <label className="label">
+            给 AI 的额外要求（可选，暂未开放）
+          </label>
           <input
             className="input"
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
+            disabled
             placeholder="比如：语气再鼓励一些 / 简短一点 / 重点提音准"
           />
         </div>
@@ -328,6 +398,7 @@ export default function ReviewComposer() {
             className="input"
             value={teacherNote}
             onChange={(e) => setTeacherNote(e.target.value)}
+            readOnly={archived}
             placeholder="一句话补充，只给自己看"
           />
         </div>
@@ -343,9 +414,11 @@ export default function ReviewComposer() {
         <button onClick={() => navigate('/reviews')} className="btn-ghost">
           取消
         </button>
-        <button onClick={save} disabled={busy} className="btn-primary">
-          {busy ? '保存中…' : '保存评语'}
-        </button>
+        {!archived && (
+          <button onClick={save} disabled={busy} className="btn-primary">
+            {busy ? '保存中…' : isEdit ? '保存修改' : '保存评语'}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -355,16 +428,29 @@ export default function ReviewComposer() {
    标签组
    ============================================================ */
 
+/** 最近的一堂课：优先今天及已过去最近的，否则最早的未来课程 */
+function mostRecentLesson(lessons: Lesson[]): Lesson {
+  const today = todayString();
+  const sorted = [...lessons].sort((a, b) =>
+    `${a.date} ${a.plannedStart}`.localeCompare(`${b.date} ${b.plannedStart}`),
+  );
+  const past = sorted.filter((l) => l.date <= today);
+  if (past.length) return past[past.length - 1];
+  return sorted[0];
+}
+
 function TagGroup({
   title,
   options,
   selected,
   onToggle,
+  disabled,
 }: {
   title: string;
   options: TagOption[];
   selected: string[];
   onToggle: (v: string) => void;
+  disabled?: boolean;
 }) {
   if (options.length === 0) return null;
 
@@ -385,6 +471,7 @@ function TagGroup({
             <button
               key={t.value}
               onClick={() => onToggle(t.value)}
+              disabled={disabled}
               className={on ? toneClass : 'tag-off'}
               title={t.sentence}
             >
